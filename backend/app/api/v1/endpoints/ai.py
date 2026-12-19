@@ -182,7 +182,9 @@ async def chat_with_advisor(
     try:
         # Serialize this account's chat writes and clears so reset cannot leave
         # an in-flight turn resurrecting deleted memory.
-        await session.execute(select(User.id).where(User.id == current_user.id).with_for_update())
+        # NO KEY UPDATE still serializes chat and clear, without blocking inserts
+        # into other tables whose foreign keys reference this user's ID.
+        await session.execute(select(User.id).where(User.id == current_user.id).with_for_update(key_share=True))
         chat_response = await AIService.chat_with_advisor(
             session=session,
             user_id=current_user.id,
@@ -213,7 +215,7 @@ async def get_chat_history(
 async def clear_chat_history(
     current_user: User = Depends(get_current_user), session: AsyncSession = Depends(get_db),
 ):
-    await session.execute(select(User.id).where(User.id == current_user.id).with_for_update())
+    await session.execute(select(User.id).where(User.id == current_user.id).with_for_update(key_share=True))
     await session.execute(delete(AdvisorTurn).where(AdvisorTurn.user_id == current_user.id))
     await session.commit()
     return ApiResponse(success=True, data={"cleared": True})

@@ -6,12 +6,14 @@ from unittest.mock import AsyncMock, patch
 import httpx
 import pytest
 from sqlalchemy import delete, select
+from sqlalchemy.dialects import postgresql
+from sqlalchemy.schema import CreateIndex
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
 from app.core.config import settings
 from app.models import AdvisorTurn, CashflowProfile, Category, Expense
-from app.schemas.ai import AIChatResponse, RetrievalSource
+from app.schemas.ai import AIChatRequest, AIChatResponse, RetrievalSource
 from app.services.advisor_retrieval import AdvisorRetrieval, normalize_citations, requested_period
 from app.services.ai_service import AIService
 
@@ -137,8 +139,25 @@ def test_citations_only_reference_returned_sources():
     assert normalize_citations("Limit [budget:example] [1] [99] [expense:unknown]", sources) == "Limit [1] [1]  "
 
 
+def test_legacy_history_is_bounded_without_breaking_old_clients():
+    payload = AIChatRequest(message="hello", history=[
+        {"role": "assistant", "content": f"{i}:" + "x" * 3000} for i in range(12)
+    ])
+    assert len(payload.history) == 8
+    assert payload.history[0].content.startswith("4:")
+    assert all(len(message.content) == 2000 for message in payload.history)
+    assert AIChatRequest(message="hello", history=None).history is None
+
+
+def test_model_metadata_preserves_migrated_search_index():
+    index = next(i for i in AdvisorTurn.__table__.indexes if i.name == "ix_advisor_turns_question_search")
+    ddl = str(CreateIndex(index).compile(dialect=postgresql.dialect()))
+    assert "USING gin" in ddl
+    assert "to_tsvector('simple', question)" in ddl
+
+
 @pytest.mark.asyncio
-async def test_clear_waits_for_inflight_turn_and_removes_it(auth_client):
+async def test_clear_waits_for_inflight_turn_and_removes_it(auth_client, test_user):
     entered = asyncio.Event()
     release = asyncio.Event()
 
@@ -150,6 +169,20 @@ async def test_clear_waits_for_inflight_turn_and_removes_it(auth_client):
     with patch.object(AIService, "chat_with_advisor", side_effect=respond):
         chat = asyncio.create_task(auth_client.post("/api/v1/ai/chat", json={"message": "A pending turn"}))
         await asyncio.wait_for(entered.wait(), timeout=10)
+        engine = create_async_engine(settings.test_database_url, poolclass=NullPool)
+        factory = async_sessionmaker(engine, expire_on_commit=False)
+        try:
+            # A pending model response must not block normal financial writes
+            # which take a key-share lock on the same user foreign key.
+            async with factory() as session:
+                session.add(Category(user_id=test_user.id, name="Concurrent category"))
+                await asyncio.wait_for(session.commit(), timeout=3)
+        except BaseException:
+            release.set()
+            await chat
+            raise
+        finally:
+            await engine.dispose()
         clear = asyncio.create_task(auth_client.delete("/api/v1/ai/chat/history"))
         try:
             with pytest.raises(asyncio.TimeoutError):

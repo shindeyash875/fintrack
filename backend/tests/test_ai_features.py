@@ -39,6 +39,18 @@ class SampleSchema(BaseModel):
     count: int
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("provider_class", [GeminiProvider, OpenAIProvider, ClaudeProvider])
+async def test_chat_provider_errors_do_not_expose_private_data(provider_class, caplog):
+    provider = provider_class(api_key="test-key", model_name="test-model")
+    private_text = "PRIVATE_ACCOUNT_BALANCE_12345"
+    with patch("httpx.AsyncClient.post", new_callable=AsyncMock, return_value=Response(400, text=private_text)):
+        with pytest.raises(AIProviderError) as error:
+            await provider.generate_structured("test prompt", SampleSchema)
+    assert private_text not in str(error.value)
+    assert private_text not in caplog.text
+
+
 # =========================================================================
 # 1. AIFactory & Provider Resolution Tests
 # =========================================================================

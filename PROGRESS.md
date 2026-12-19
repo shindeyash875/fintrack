@@ -1,5 +1,15 @@
 # FinTrack — Project Progress
 
+## Production hardening: merged advisor memory (PR #1)
+
+- Confirmed the merge commit `2e005b5` includes Chetan's feature branch and its reconciliation with main. Cached `origin/main` matched the merge; live GitHub access was unavailable in the verification environment.
+- Hardened chat/clear transaction locking so regular foreign-key writes do not wait on AI responses. Bounded legacy client history, suppressed raw AI text error details and SQL parameter logging, and aligned ORM metadata with the migrated GIN search index.
+- Added regression tests and a GitHub Actions validation workflow using disposable PostgreSQL. Clarified actual retention behavior and the backend-first release checklist in README.
+- Verification: all 86 frontend tests and the production build passed again after hardening; 29 database-independent backend tests passed in the sandbox. Yash confirmed the full local PostgreSQL-backed suite passed (100/100). Complete migration SQL generates successfully and Alembic reports one head (`a2b3c4d5e6f7`).
+- Configured explicit asynchronous fixture loop scopes to remove the pytest-asyncio deprecation warning while retaining session-scoped database initialization.
+- Yash confirmed the local database migration revision is `a2b3c4d5e6f7 (head)`. After the test-only warning configuration change, 100 tests still collect and the four focused database-independent advisor checks pass.
+- Pending release gate: confirm the GitHub Actions workflow passes (including the full suite after the test-only configuration change), and verify the deployed migration and authenticated advisor-memory smoke test before marking production ready. No production database changes were made.
+
 ## Feature milestone: Hybrid SQL and RAG advisor memory
 
 - Added recall-first conversation retrieval using PostgreSQL full-text ranking, followed by fresh SQL financial state and exact aggregate totals. User statements provide conversational context; live SQL records are authoritative for financial facts.

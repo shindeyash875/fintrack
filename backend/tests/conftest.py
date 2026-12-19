@@ -44,7 +44,7 @@ async def mock_smtp_network_for_tests(monkeypatch):
     limiter.enabled = True
 
 
-@pytest_asyncio.fixture(scope="session", autouse=True)
+@pytest_asyncio.fixture(scope="session", loop_scope="session", autouse=True)
 async def initialize_test_database():
     """
     Session-scoped:

@@ -256,7 +256,7 @@ Environment files are ignored by Git.
 | `RAG_MAX_SOURCES` | Maximum retrieved sources per response, default 12 |
 | `RAG_CONTEXT_CHARS` | Serialized source-context character budget, default 12000 |
 | `CHAT_MEMORY_MAX_TURNS` | Retained turns per account, default 200 |
-| `CHAT_MEMORY_RETENTION_DAYS` | Retention window, default 90 days |
+| `CHAT_MEMORY_RETENTION_DAYS` | History/retrieval window, default 90 days; expired rows are purged when that account next saves a turn |
 | `SMTP_*` | Email delivery configuration |
 | `FRONTEND_URL`, `CORS_ORIGINS` | Frontend links and permitted browser origins |
 | `VITE_API_BASE_URL` | Web app's backend API URL |
@@ -319,6 +319,17 @@ database. Set frontend `VITE_*` variables before building, configure backend
 environment variables on the host, and run `alembic upgrade head` against the
 deployment database. Configure the actual frontend URL, CORS settings, Google
 origins, SMTP, and HTTPS cookie settings for that deployment.
+
+Before releasing advisor changes, require the **FinTrack validation** workflow
+to pass (it applies migrations on a disposable PostgreSQL instance, exercises
+the advisor migration rollback/reapply, runs backend and frontend tests, and
+builds the frontend). Set `ENVIRONMENT=production` and `DEBUG=false` on the
+backend host. Deploy the backend and its migration before the web client that
+uses `/api/v1/ai/chat/history`. Confirm `/health` reports a connected database,
+then use a dedicated test account to send a message, reload the advisor,
+retrieve a remembered goal, delete the history, and verify that the history
+remains empty after reloading. If the configured AI provider is unavailable,
+confirm that responses clearly identify their fallback mode.
 
 The Dockerfiles and `docker-compose.yml` package the web app and API. PostgreSQL
 must be provided separately. A containerized backend needs a database host

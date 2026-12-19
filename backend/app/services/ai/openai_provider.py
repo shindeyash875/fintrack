@@ -43,15 +43,15 @@ class OpenAIProvider(BaseLLMProvider):
         async with httpx.AsyncClient(timeout=30.0) as client:
             resp = await client.post(self.BASE_URL, headers=headers, json=body)
             if resp.status_code != 200:
-                logger.error(f"[OpenAI Error] HTTP {resp.status_code}: {resp.text}")
-                raise AIProviderError(f"OpenAI API returned status {resp.status_code}: {resp.text}")
+                logger.error("[OpenAI Error] HTTP %s", resp.status_code)
+                raise AIProviderError(f"OpenAI API returned status {resp.status_code}.")
 
             data = resp.json()
             try:
                 return data["choices"][0]["message"]["content"].strip()
             except (KeyError, IndexError) as exc:
-                logger.error(f"[OpenAI Parse Error] {data}")
-                raise AIProviderError(f"Failed to parse OpenAI response: {exc}")
+                logger.error("[OpenAI Parse Error] %s", type(exc).__name__)
+                raise AIProviderError("Failed to parse OpenAI response.") from None
 
     async def generate_structured(
         self,
@@ -85,8 +85,8 @@ class OpenAIProvider(BaseLLMProvider):
         async with httpx.AsyncClient(timeout=35.0) as client:
             resp = await client.post(self.BASE_URL, headers=headers, json=body)
             if resp.status_code != 200:
-                logger.error(f"[OpenAI Error] HTTP {resp.status_code}: {resp.text}")
-                raise AIProviderError(f"OpenAI API error: {resp.text}")
+                logger.error("[OpenAI Error] HTTP %s", resp.status_code)
+                raise AIProviderError(f"OpenAI API returned status {resp.status_code}.")
 
             data = resp.json()
             raw_text = data["choices"][0]["message"]["content"]
@@ -95,8 +95,8 @@ class OpenAIProvider(BaseLLMProvider):
             try:
                 return response_schema.model_validate_json(json_str)
             except ValidationError as exc:
-                logger.error(f"[OpenAI Schema Validation Error] {json_str} | Error: {exc}")
-                raise AIProviderError(f"OpenAI response did not match schema: {exc}")
+                logger.error("[OpenAI Schema Validation Error] %s validation errors", exc.error_count())
+                raise AIProviderError("OpenAI response did not match schema.") from None
 
     async def analyze_image_structured(
         self,

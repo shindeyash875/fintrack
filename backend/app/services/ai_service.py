@@ -1337,7 +1337,10 @@ Return a JSON object with:
         history_formatted = ""
         # Persisted history belongs to this authenticated user. Legacy client history
         # is only used before the first saved turn and cannot introduce system roles.
-        safe_history = saved_history or [h for h in (history or []) if h.role in ("user", "assistant")][-6:]
+        safe_history = saved_history or [
+            AIChatMessage(role=h.role, content=h.content[:2000])
+            for h in (history or [])[-8:] if h.role in ("user", "assistant")
+        ][-6:]
         history_formatted = json.dumps([h.model_dump() for h in safe_history], ensure_ascii=False)
         memory_context = json.dumps([
             {"citation": index, **source.model_dump()}

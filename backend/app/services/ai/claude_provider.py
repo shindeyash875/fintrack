@@ -43,8 +43,8 @@ class ClaudeProvider(BaseLLMProvider):
         async with httpx.AsyncClient(timeout=30.0) as client:
             resp = await client.post(self.BASE_URL, headers=headers, json=body)
             if resp.status_code != 200:
-                logger.error(f"[Claude Error] HTTP {resp.status_code}: {resp.text}")
-                raise AIProviderError(f"Claude API returned status {resp.status_code}: {resp.text}")
+                logger.error("[Claude Error] HTTP %s", resp.status_code)
+                raise AIProviderError(f"Claude API returned status {resp.status_code}.")
 
             data = resp.json()
             try:
@@ -53,8 +53,8 @@ class ClaudeProvider(BaseLLMProvider):
                         return block.get("text", "").strip()
                 raise AIProviderError("No text block in Claude response.")
             except (KeyError, IndexError) as exc:
-                logger.error(f"[Claude Parse Error] {data}")
-                raise AIProviderError(f"Failed to parse Claude response: {exc}")
+                logger.error("[Claude Parse Error] %s", type(exc).__name__)
+                raise AIProviderError("Failed to parse Claude response.") from None
 
     async def generate_structured(
         self,
@@ -76,8 +76,8 @@ class ClaudeProvider(BaseLLMProvider):
         try:
             return response_schema.model_validate_json(json_str)
         except ValidationError as exc:
-            logger.error(f"[Claude Structured Parse Error] {json_str} | Error: {exc}")
-            raise AIProviderError(f"Claude response did not match schema: {exc}")
+            logger.error("[Claude Structured Parse Error] %s validation errors", exc.error_count())
+            raise AIProviderError("Claude response did not match schema.") from None
 
     async def analyze_image_structured(
         self,

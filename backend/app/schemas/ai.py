@@ -2,7 +2,7 @@ from datetime import date
 from decimal import Decimal
 from typing import Optional
 from uuid import UUID
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from app.schemas.cashflow import DecisionSimulationResponse
 
 
@@ -119,6 +119,20 @@ class AIChatRequest(BaseModel):
         default_factory=list,
         description="Prior conversational turns for context awareness",
     )
+
+    @field_validator("history", mode="before")
+    @classmethod
+    def bound_legacy_history(cls, value):
+        # Older clients send conversation history; the persisted history is
+        # preferred, and oversized legacy replies should not fill the prompt.
+        if not isinstance(value, list):
+            return value
+        return [
+            {**item, "content": item["content"][:2000]}
+            if isinstance(item, dict) and isinstance(item.get("content"), str)
+            else item
+            for item in value[-8:]
+        ]
 
 
 class RetrievalSource(BaseModel):

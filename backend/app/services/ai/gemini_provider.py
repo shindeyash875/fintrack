@@ -43,8 +43,8 @@ class GeminiProvider(BaseLLMProvider):
         async with httpx.AsyncClient(timeout=30.0) as client:
             resp = await client.post(url, json=body)
             if resp.status_code != 200:
-                logger.error(f"[Gemini Error] HTTP {resp.status_code}: {resp.text}")
-                raise AIProviderError(f"Gemini API returned status {resp.status_code}: {resp.text}")
+                logger.error("[Gemini Error] HTTP %s", resp.status_code)
+                raise AIProviderError(f"Gemini API returned status {resp.status_code}.")
 
             data = resp.json()
             try:
@@ -54,8 +54,8 @@ class GeminiProvider(BaseLLMProvider):
                 text = candidates[0]["content"]["parts"][0]["text"]
                 return text.strip()
             except (KeyError, IndexError) as exc:
-                logger.error(f"[Gemini Parse Error] Could not parse text: {data}")
-                raise AIProviderError(f"Failed to parse Gemini response: {exc}")
+                logger.error("[Gemini Parse Error] %s", type(exc).__name__)
+                raise AIProviderError("Failed to parse Gemini response.") from None
 
     async def generate_structured(
         self,
@@ -77,8 +77,8 @@ class GeminiProvider(BaseLLMProvider):
         try:
             return response_schema.model_validate_json(json_str)
         except ValidationError as exc:
-            logger.error(f"[Gemini Structured Parse Error] Invalid JSON schema: {json_str} | Error: {exc}")
-            raise AIProviderError(f"Model response did not match schema: {exc}")
+            logger.error("[Gemini Structured Parse Error] %s validation errors", exc.error_count())
+            raise AIProviderError("Model response did not match schema.") from None
 
     async def analyze_image_structured(
         self,
