@@ -5,6 +5,10 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
+    RAG_MAX_SOURCES: int = Field(default=12, ge=4, le=24)
+    RAG_CONTEXT_CHARS: int = Field(default=12000, ge=2000, le=24000)
+    CHAT_MEMORY_MAX_TURNS: int = Field(default=200, ge=20, le=1000)
+    CHAT_MEMORY_RETENTION_DAYS: int = Field(default=90, ge=1, le=365)
     ENVIRONMENT: str = "development"
     DEBUG: bool = True
     APP_VERSION: str = "1.0.0"

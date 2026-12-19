@@ -43,7 +43,9 @@ class SampleSchema(BaseModel):
 # 1. AIFactory & Provider Resolution Tests
 # =========================================================================
 
-def test_ai_factory_provider_resolution():
+def test_ai_factory_provider_resolution(monkeypatch):
+    # Test defaults independently of the developer's local model override.
+    monkeypatch.setattr(settings, "AI_MODEL", None)
     gemini = AIFactory.get_provider(provider_name="gemini", api_key="test-gemini-key")
     assert isinstance(gemini, GeminiProvider)
     assert gemini.api_key == "test-gemini-key"

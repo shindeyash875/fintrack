@@ -9,6 +9,7 @@ from app.models.budget import Budget
 from app.models.cashflow_profile import CashflowProfile
 from app.models.income import Income
 from app.models.recurring_rule import RecurringRule
+from app.models.advisor_turn import AdvisorTurn
 
 __all__ = [
     "Base",
@@ -22,4 +23,5 @@ __all__ = [
     "CashflowProfile",
     "Income",
     "RecurringRule",
+    "AdvisorTurn",
 ]

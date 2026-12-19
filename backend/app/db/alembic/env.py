@@ -19,6 +19,7 @@ from app.models import (  # noqa: F401
     CashflowProfile,
     Income,
     RecurringRule,
+    AdvisorTurn,
 )
 
 config = context.config
@@ -29,7 +30,8 @@ if config.config_file_name is not None:
 target_metadata = Base.metadata
 
 # Configure database migration URL from settings
-config.set_main_option("sqlalchemy.url", settings.DATABASE_URL)
+# ConfigParser interpolates percent signs, including URL-encoded credentials.
+config.set_main_option("sqlalchemy.url", settings.DATABASE_URL.replace("%", "%%"))
 
 
 def run_migrations_offline() -> None:

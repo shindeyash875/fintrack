@@ -188,7 +188,7 @@ apiClient.interceptors.response.use(
       errorPayload = {
         code: isTimeout ? 'TIMEOUT_ERROR' : 'NETWORK_ERROR',
         message: isTimeout
-          ? 'Backend request timed out. If your backend is on Render free tier, it may be waking up from sleep (~30s). Please retry in a moment.'
+          ? 'The request took too long. The server or AI provider may be slow or unavailable. Please try again.'
           : error.message || 'Network request failed. Please verify backend is running.',
       };
     } else if (typeof errorPayload.message === 'string') {

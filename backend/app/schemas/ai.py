@@ -121,6 +121,14 @@ class AIChatRequest(BaseModel):
     )
 
 
+class RetrievalSource(BaseModel):
+    id: str
+    kind: str
+    title: str
+    excerpt: str
+    facts: dict = Field(default_factory=dict)
+
+
 class AIChatResponse(BaseModel):
     """Structured response from the FinTrack AI Financial Advisor."""
 
@@ -137,6 +145,15 @@ class AIChatResponse(BaseModel):
         description="Key financial metrics cited during analysis (total spent, top category, etc.)",
     )
     decision_simulation: Optional[DecisionSimulationResponse] = None
+    sources: list[RetrievalSource] = Field(default_factory=list)
+    generation_mode: str = "calculated"
+    retrieval_method: str = "hybrid_sql_rag"
+
+
+class AdvisorHistoryTurn(BaseModel):
+    id: UUID
+    question: str
+    response: AIChatResponse
 
 
 class SpendingAnomalyItem(BaseModel):

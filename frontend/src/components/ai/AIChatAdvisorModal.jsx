@@ -25,6 +25,7 @@ import {
 } from 'lucide-react';
 import { aiApi } from '../../api/endpoints/ai';
 import { useUIStore } from '../../store/useUIStore';
+import { useAuthStore } from '../../store/useAuthStore';
 import RecoveryPlanner from '../cashflow/RecoveryPlanner';
 import {
   CartesianGrid,
@@ -108,7 +109,7 @@ function InsightStrip({ metrics, simulation }) {
     ? Number(simulation.buffer_gap || 0) > 0
       ? `Dips ${formatMoney(simulation.buffer_gap)} below your safety buffer.`
       : 'Stays above your cash safety buffer.'
-    : 'Calculated live from your PostgreSQL ledger.';
+    : 'Calculated from your ledger for this response.';
 
   if (!headlineNum) return null;
 
@@ -142,8 +143,41 @@ export const AIChatAdvisorModal = () => {
   const [loading, setLoading] = useState(false);
   const [isRecording, setIsRecording] = useState(false);
   const [isExpanded, setIsExpanded] = useState(false);
+  const userId = useAuthStore(state => state.user?.id);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyError, setHistoryError] = useState('');
   const messagesEndRef = useRef(null);
   const recognitionRef = useRef(null);
+  const pendingUserRef = useRef(null);
+
+  useEffect(() => {
+    setMessages([]);
+    setInput('');
+    setHistoryError('');
+    setLoading(false);
+  }, [userId]);
+
+  useEffect(() => {
+    if (!isGlobalAIChatOpen || !userId || pendingUserRef.current === userId) return;
+    let active = true;
+    setHistoryLoading(true);
+    setHistoryError('');
+    aiApi.getChatHistory().then(res => {
+      if (!active) return;
+      const turns = res?.data || [];
+      setMessages(turns.length ? turns.flatMap(turn => [
+        { role: 'user', content: turn.question },
+        { role: 'assistant', content: turn.response.reply,
+          suggested_actions: turn.response.suggested_actions,
+          metrics: turn.response.referenced_metrics,
+          simulation: turn.response.decision_simulation,
+          sources: turn.response.sources, generationMode: turn.response.generation_mode },
+      ]) : [{ role: 'assistant', content: 'Ask about your spending, goals or cash flow. I can retrieve relevant records and recall your saved conversations.', suggested_actions: INITIAL_SUGGESTIONS }]);
+    }).catch(err => {
+      if (active) setHistoryError(err?.message || 'Unable to load saved conversation. Please reopen the advisor to retry.');
+    }).finally(() => { if (active) setHistoryLoading(false); });
+    return () => { active = false; };
+  }, [isGlobalAIChatOpen, userId]);
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
@@ -190,7 +224,9 @@ export const AIChatAdvisorModal = () => {
 
   const handleSendMessage = async (textToSend = null) => {
     const messageContent = (textToSend || input).trim();
-    if (!messageContent || loading) return;
+    if (!messageContent || loading || historyLoading || historyError) return;
+    const requestUserId = userId;
+    pendingUserRef.current = requestUserId;
 
     const userMessage = { role: 'user', content: messageContent };
     const newMessages = [...messages, userMessage];
@@ -199,10 +235,10 @@ export const AIChatAdvisorModal = () => {
     setLoading(true);
 
     try {
-      const historyPayload = newMessages.slice(-8).map((m) => ({
-        role: m.role,
-        content: m.content,
-      }));
+      // Build lightweight conversation history for backend context
+      const historyPayload = messages
+        .slice(-8)
+        .map((m) => ({ role: m.role, content: m.content }));
 
       const res = await aiApi.chat({
         message: messageContent,
@@ -210,6 +246,7 @@ export const AIChatAdvisorModal = () => {
       });
 
       const aiResponse = res?.data || res;
+      if (useAuthStore.getState().user?.id !== requestUserId) return;
       if (aiResponse && aiResponse.reply) {
         setMessages((prev) => [
           ...prev,
@@ -219,12 +256,15 @@ export const AIChatAdvisorModal = () => {
             suggested_actions: aiResponse.suggested_actions || [],
             metrics: aiResponse.referenced_metrics,
             simulation: aiResponse.decision_simulation,
+            sources: aiResponse.sources,
+            generationMode: aiResponse.generation_mode,
           },
         ]);
       } else {
         throw new Error('No response from copilot.');
       }
     } catch (err) {
+      if (useAuthStore.getState().user?.id !== requestUserId) return;
       const errMsg =
         err?.response?.data?.detail ||
         err?.message ||
@@ -238,19 +278,32 @@ export const AIChatAdvisorModal = () => {
         },
       ]);
     } finally {
-      setLoading(false);
+      if (pendingUserRef.current === requestUserId) pendingUserRef.current = null;
+      if (useAuthStore.getState().user?.id === requestUserId) setLoading(false);
     }
   };
 
-  const handleResetChat = () => {
-    setMessages([
-      {
-        role: 'assistant',
-        content:
-          '**Session reset.** Ask about your health score, upcoming bills, or simulate a purchase before spending.',
-        suggested_actions: INITIAL_SUGGESTIONS,
-      },
-    ]);
+  const handleResetChat = async () => {
+    if (loading || historyLoading || !window.confirm('Clear your saved advisor conversation and memory? Financial records will remain available.')) return;
+    setHistoryLoading(true);
+    const requestUserId = userId;
+    try {
+      await aiApi.clearChatHistory();
+      if (useAuthStore.getState().user?.id !== requestUserId) return;
+      setHistoryError('');
+      setMessages([
+        {
+          role: 'assistant',
+          content:
+            'Saved conversation memory cleared. Ask me about your current financial records or start a new conversation.',
+          suggested_actions: INITIAL_SUGGESTIONS,
+        },
+      ]);
+    } catch (err) {
+      if (useAuthStore.getState().user?.id === requestUserId) setHistoryError(err?.message || 'Unable to clear saved conversation. Please try again.');
+    } finally {
+      if (useAuthStore.getState().user?.id === requestUserId) setHistoryLoading(false);
+    }
   };
 
   if (!isGlobalAIChatOpen) return null;
@@ -326,7 +379,7 @@ export const AIChatAdvisorModal = () => {
                   FinTrack Copilot
                 </h3>
                 <span className="px-2 py-0.5 rounded-full text-[10px] uppercase tracking-wider font-semibold bg-[#15803D]/25 text-[#34D399] border border-[#34D399]/30">
-                  Live Grounded
+                  RAG Memory
                 </span>
               </div>
               <p className="text-[11px] text-[#A0998C]">Cash-flow telemetry &amp; scenario guidance</p>
@@ -336,7 +389,9 @@ export const AIChatAdvisorModal = () => {
           <div className="flex items-center gap-1">
             <button
               onClick={handleResetChat}
-              title="Reset Conversation"
+              title="Clear saved conversation"
+              aria-label="Clear saved conversation"
+              disabled={loading || historyLoading}
               className="p-2 rounded-lg text-[#A0998C] hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
             >
               <RotateCcw className="w-4 h-4" />
@@ -362,13 +417,15 @@ export const AIChatAdvisorModal = () => {
         <div className="bg-[#F6F3EC] dark:bg-[#0E1116] border-b border-[#DDD6C7] dark:border-[#242B36] px-4 py-2 flex items-center justify-between text-[11px] text-[#524C42] dark:text-[#A0998C]">
           <div className="flex items-center gap-1.5">
             <TrendingUp className="w-3.5 h-3.5 text-[#15803D] dark:text-[#34D399]" />
-            <span>Grounded in your live ledger, budgets &amp; recurring rules</span>
+            <span>SQL financial state + recalled conversations</span>
           </div>
-          <span className="font-semibold text-[#15803D] dark:text-[#34D399]">Private</span>
+          <span className="font-semibold text-[#15803D] dark:text-[#34D399]">Your account</span>
         </div>
 
         {/* Stream */}
         <div className="flex-1 overflow-y-auto p-4 space-y-4 bg-[#F6F3EC]/50 dark:bg-[#0E1116]/40">
+          {historyLoading && <p role="status" className="text-xs text-[#6B6458] dark:text-[#A0998C]">Loading saved conversation…</p>}
+          {historyError && <p role="alert" className="text-xs text-rose-600">{historyError}</p>}
           {messages.map((msg, index) => {
             const isUser = msg.role === 'user';
             return (
@@ -406,11 +463,19 @@ export const AIChatAdvisorModal = () => {
                     ) : (
                       <>
                         <InsightStrip metrics={msg.metrics} simulation={msg.simulation} />
+                        {msg.generationMode && <p className="text-[10px] font-semibold text-slate-500 mb-1">{msg.generationMode === 'ai' ? 'AI response with retrieved context' : msg.generationMode === 'fallback' ? 'AI unavailable · retrieved records' : 'Calculated from your records'}</p>}
                         {renderFormattedContent(msg.content)}
+                        {msg.sources?.length > 0 && <details className="mt-2 text-xs text-slate-600 dark:text-slate-300">
+                          <summary className="cursor-pointer font-semibold">Sources ({msg.sources.length})</summary>
+                          <ol className="mt-2 space-y-2">
+                            {msg.sources.map((source, sourceIndex) => <li key={source.id}>
+                              <span className="font-semibold">[{sourceIndex + 1}] {source.title}</span>
+                              <p className="break-words whitespace-pre-wrap">{source.excerpt}</p>
+                            </li>)}
+                          </ol>
+                        </details>}
                         {msg.simulation && <DecisionChatChart simulation={msg.simulation} />}
-                        {msg.simulation?.decision_request && Number(msg.simulation.buffer_gap) > 0 && (
-                          <RecoveryPlanner decision={msg.simulation.decision_request} />
-                        )}
+                        {msg.simulation?.decision_request && Number(msg.simulation.buffer_gap) > 0 && <RecoveryPlanner decision={msg.simulation.decision_request} />}
                       </>
                     )}
                   </div>
@@ -426,7 +491,7 @@ export const AIChatAdvisorModal = () => {
                         <button
                           key={sIdx}
                           onClick={() => handleSendMessage(text)}
-                          disabled={loading}
+                          disabled={loading || historyLoading || Boolean(historyError)}
                           className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] font-semibold bg-[#FFFDF9] hover:bg-[#EDE8DD] dark:bg-[#151A22] dark:hover:bg-[#1E2530] text-[#14191F] dark:text-[#F3F0EA] border border-[#DDD6C7] dark:border-[#242B36] transition-colors cursor-pointer text-left"
                         >
                           <SugIcon className="w-3 h-3 text-[#D96B27] shrink-0" />
@@ -486,13 +551,16 @@ export const AIChatAdvisorModal = () => {
                   ? 'Listening to your question...'
                   : 'Ask about health score, runway, or purchases...'
               }
-              disabled={loading}
+              maxLength={1500}
+              aria-label="Message to financial advisor"
+              disabled={loading || historyLoading || Boolean(historyError)}
               className="flex-1 bg-[#F6F3EC] dark:bg-[#0E1116] border border-[#DDD6C7] dark:border-[#242B36] rounded-xl px-3.5 py-2.5 text-xs sm:text-sm text-[#14191F] dark:text-[#F3F0EA] placeholder:text-[#8C8476] focus:outline-none focus:ring-2 focus:ring-[#D96B27]/30 focus:border-[#D96B27]"
             />
 
             <button
               type="submit"
-              disabled={!input.trim() || loading}
+              disabled={!input.trim() || loading || historyLoading || Boolean(historyError)}
+              aria-label="Send message"
               className="p-2.5 rounded-xl bg-[#D96B27] hover:bg-[#C25818] disabled:opacity-45 disabled:cursor-not-allowed text-white transition-colors shrink-0 flex items-center justify-center min-h-[44px] min-w-[44px] cursor-pointer"
             >
               <Send className="w-4 h-4" />
@@ -500,8 +568,8 @@ export const AIChatAdvisorModal = () => {
           </form>
 
           <div className="flex items-center justify-between mt-2 px-1 text-[10px] text-[#8C8476]">
-            <span>Grounded Financial Copilot</span>
-            <span>Enter ↵ to send</span>
+            <span>Relevant context is sent to your AI provider</span>
+            <span>Press Enter ↵ to send</span>
           </div>
         </div>
       </div>

@@ -1,6 +1,8 @@
 import apiClient from '../client';
 
 export const aiApi = {
+  getChatHistory: () => apiClient.get('/ai/chat/history'),
+  clearChatHistory: () => apiClient.delete('/ai/chat/history'),
   /**
    * Scans a receipt, bill, or UPI payment screenshot using Vision AI
    * @param {FormData} formData containing 'file'

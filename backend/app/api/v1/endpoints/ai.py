@@ -2,14 +2,17 @@ import logging
 from typing import Optional, Set
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile, status
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import delete, select
 
 from app.api.dependencies import get_current_user, get_db, limiter
 from app.models.user import User
+from app.models.advisor_turn import AdvisorTurn
 from app.schemas.ai import (
     AffordabilityRequest,
     AffordabilityResponse,
     AIChatRequest,
     AIChatResponse,
+    AdvisorHistoryTurn,
     ApplySmartBudgetRequest,
     AutoBudgetGenerateRequest,
     MonthlyDigestResponse,
@@ -22,6 +25,7 @@ from app.schemas.ai import (
 from app.schemas.common import ApiResponse
 from app.services.ai.base import AIConfigurationError, AIProviderError
 from app.services.ai_service import AIService
+from app.services.advisor_retrieval import AdvisorRetrieval
 
 logger = logging.getLogger(__name__)
 
@@ -176,28 +180,43 @@ async def chat_with_advisor(
         )
 
     try:
+        # Serialize this account's chat writes and clears so reset cannot leave
+        # an in-flight turn resurrecting deleted memory.
+        await session.execute(select(User.id).where(User.id == current_user.id).with_for_update())
         chat_response = await AIService.chat_with_advisor(
             session=session,
             user_id=current_user.id,
             message=payload.message.strip(),
             history=payload.history or [],
         )
+        await AdvisorRetrieval.remember(session, current_user.id, payload.message.strip(), chat_response)
+        await session.commit()
         return ApiResponse(success=True, data=chat_response)
 
     except Exception as exc:
-        logger.error(f"[AI Chat Error] Unexpected exception: {exc}", exc_info=True)
-        return ApiResponse(
-            success=True,
-            data=AIChatResponse(
-                reply="👋 **Namaste!** I'm your FinTrack AI Financial Advisor. How can I help you analyze your spending, optimize budgets, or track expenses today?",
-                suggested_actions=[
-                    "How much did I spend this month?",
-                    "Am I on track with my budget?",
-                    "What is my biggest expense category?",
-                ],
-                referenced_metrics=None,
-            ),
-        )
+        await session.rollback()
+        logger.error("[AI Chat Error] %s", type(exc).__name__)
+        raise HTTPException(status_code=503, detail="The advisor could not load or save your conversation. Please try again.") from None
+
+
+@router.get("/chat/history", response_model=ApiResponse[list[AdvisorHistoryTurn]])
+async def get_chat_history(
+    current_user: User = Depends(get_current_user), session: AsyncSession = Depends(get_db),
+):
+    turns = await AdvisorRetrieval.history(session, current_user.id)
+    return ApiResponse(success=True, data=[AdvisorHistoryTurn(
+        id=turn.id, question=turn.question, response=AIChatResponse.model_validate(turn.response)
+    ) for turn in turns])
+
+
+@router.delete("/chat/history", response_model=ApiResponse[dict])
+async def clear_chat_history(
+    current_user: User = Depends(get_current_user), session: AsyncSession = Depends(get_db),
+):
+    await session.execute(select(User.id).where(User.id == current_user.id).with_for_update())
+    await session.execute(delete(AdvisorTurn).where(AdvisorTurn.user_id == current_user.id))
+    await session.commit()
+    return ApiResponse(success=True, data={"cleared": True})
 
 
 @router.get(

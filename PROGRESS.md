@@ -1,5 +1,13 @@
 # FinTrack — Project Progress
 
+## Feature milestone: Hybrid SQL and RAG advisor memory
+
+- Added recall-first conversation retrieval using PostgreSQL full-text ranking, followed by fresh SQL financial state and exact aggregate totals. User statements provide conversational context; live SQL records are authoritative for financial facts.
+- Added account-scoped persisted turns, bounded context, configurable retention, history restore and memory clearing. Serialized chat writes and clears to prevent in-flight requests from restoring cleared memory.
+- Added sources and generation-mode labels in the web advisor, account-switch isolation, citation normalization and nested JSON response handling. Existing deterministic health, resilience and decision tools remain available.
+- Applied migration `a2b3c4d5e6f7` locally. Verified 33 backend tests, 12 focused frontend tests, production build and live browser history/source rendering. Live Gemini recalled a demo savings goal without browser history, returning AI responses in approximately 7 seconds.
+- This implementation uses lexical PostgreSQL retrieval. Embedding similarity and production deployment are not included. The existing frontend bundle-size warning remains.
+
 ## Hackathon milestone: First-impression and dashboard UX redesign
 
 - Rebuilt the sign-in experience as a responsive split-screen introduction, with a clearly labeled illustrative cash-flow preview and accessible form labels.
