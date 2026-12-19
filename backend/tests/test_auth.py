@@ -2,7 +2,9 @@ import uuid
 from unittest.mock import AsyncMock, patch
 import pytest
 from httpx import AsyncClient
+from app.core.config import settings
 from app.core.security import decode_access_token
+from app.services.email_service import EmailService
 
 
 @pytest.mark.asyncio
@@ -136,17 +138,23 @@ async def test_logout_and_logout_all(client: AsyncClient):
 
 
 @pytest.mark.asyncio
-async def test_forgot_and_reset_password_flow(client: AsyncClient):
+async def test_forgot_and_reset_password_flow(client: AsyncClient, monkeypatch):
+    monkeypatch.setattr(settings, "DEBUG", False)
     email = f"reset_{uuid.uuid4().hex[:8]}@fintrack.app"
     old_pw = "OldPassword123!"
     new_pw = "NewAwesomePassword123!"
-    await client.post("/api/v1/auth/register", json={"email": email, "password": old_pw})
+    registration = await client.post("/api/v1/auth/register", json={"email": email, "password": old_pw})
+    assert registration.status_code == 201
 
     # Forgot password request
-    forgot_res = await client.post("/api/v1/auth/forgot-password", json={"email": email})
+    with patch.object(EmailService, "send_password_reset_email", new_callable=AsyncMock, return_value=True) as send_email:
+        forgot_res = await client.post("/api/v1/auth/forgot-password", json={"email": email})
+        send_email.assert_awaited_once()
+        assert send_email.call_args.kwargs["to_email"] == email
+        reset_token = send_email.call_args.kwargs["reset_token"]
     assert forgot_res.status_code == 200
-    reset_token = forgot_res.json()["data"].get("debug_reset_token")
-    assert reset_token is not None
+    assert "debug_reset_token" not in forgot_res.json()["data"]
+    assert reset_token
 
     # Reset password with token
     reset_res = await client.post(

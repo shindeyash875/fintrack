@@ -9,6 +9,7 @@
 - Configured explicit asynchronous fixture loop scopes to remove the pytest-asyncio deprecation warning while retaining session-scoped database initialization.
 - Yash confirmed the local database migration revision is `a2b3c4d5e6f7 (head)`. After the test-only warning configuration change, 100 tests still collect and the four focused database-independent advisor checks pass.
 - Pending release gate: confirm the GitHub Actions workflow passes (including the full suite after the test-only configuration change), and verify the deployed migration and authenticated advisor-memory smoke test before marking production ready. No production database changes were made.
+- Commit `433ba41` was pushed and observed on GitHub. The frontend CI job passed, PostgreSQL migration/rollback/reapply passed, and Render `/health` reported a connected production database. The first backend CI run had one environment-dependent password reset test failure (99 passed); the test now checks the mocked email delivery token with `DEBUG=false` and asserts it is not exposed by the API. A new CI run is required to verify this fix.
 
 ## Feature milestone: Hybrid SQL and RAG advisor memory
 
