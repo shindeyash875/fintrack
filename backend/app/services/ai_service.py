@@ -13,7 +13,7 @@ from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.services.advisor_retrieval import AdvisorRetrieval, normalize_citations
-from app.services.ai.base import BaseLLMProvider
+from app.services.ai.base import AIProviderHTTPError, BaseLLMProvider
 
 from app.models.category import Category
 from app.models.expense import Expense
@@ -1434,8 +1434,8 @@ Return a JSON object with:
                     "Am I within my budget limits?",
                     "Tips to save money on top categories",
                 ]
-            except (asyncio.TimeoutError, httpx.TimeoutException, httpx.TransportError):
-                # A second network request would exceed the frontend's deadline.
+            except (asyncio.TimeoutError, httpx.TimeoutException, httpx.TransportError, AIProviderHTTPError):
+                # Do not repeat a failed upstream HTTP request or exceed the frontend deadline.
                 raise
             except Exception:
                 # Fallback to generate_text if provider or mock returns plain text
@@ -1478,8 +1478,13 @@ Return a JSON object with:
 
             if sources:
                 evidence = "\n".join(f"- [{i}] **{source.title}:** {source.excerpt}" for i, source in enumerate(sources[:5], 1))
+                provider_notice = (
+                    "The AI provider is temporarily rate-limited."
+                    if isinstance(exc, AIProviderHTTPError) and exc.status_code == 429
+                    else "The AI provider is unavailable right now."
+                )
                 return AIChatResponse(
-                    reply="The AI provider is unavailable right now. Here are relevant records retrieved from your account:\n\n" + evidence,
+                    reply=provider_notice + " Here are relevant records retrieved from your account:\n\n" + evidence,
                     sources=sources, generation_mode="fallback",
                     suggested_actions=["How much did I spend this month?", "What is my financial health score?"],
                     referenced_metrics={"total_spent_current_month": total_month, "remaining_budget": remaining_budget},

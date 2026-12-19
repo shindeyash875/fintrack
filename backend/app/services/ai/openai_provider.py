@@ -5,7 +5,7 @@ from typing import Any, Dict, List, Optional, Type, TypeVar
 import httpx
 from pydantic import BaseModel, ValidationError
 
-from app.services.ai.base import AIProviderError, BaseLLMProvider
+from app.services.ai.base import AIProviderError, AIProviderHTTPError, BaseLLMProvider
 
 logger = logging.getLogger(__name__)
 
@@ -44,7 +44,7 @@ class OpenAIProvider(BaseLLMProvider):
             resp = await client.post(self.BASE_URL, headers=headers, json=body)
             if resp.status_code != 200:
                 logger.error("[OpenAI Error] HTTP %s", resp.status_code)
-                raise AIProviderError(f"OpenAI API returned status {resp.status_code}.")
+                raise AIProviderHTTPError("OpenAI", resp.status_code)
 
             data = resp.json()
             try:
@@ -86,7 +86,7 @@ class OpenAIProvider(BaseLLMProvider):
             resp = await client.post(self.BASE_URL, headers=headers, json=body)
             if resp.status_code != 200:
                 logger.error("[OpenAI Error] HTTP %s", resp.status_code)
-                raise AIProviderError(f"OpenAI API returned status {resp.status_code}.")
+                raise AIProviderHTTPError("OpenAI", resp.status_code)
 
             data = resp.json()
             raw_text = data["choices"][0]["message"]["content"]

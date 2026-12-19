@@ -15,6 +15,7 @@ from app.core.config import settings
 from app.models import AdvisorTurn, CashflowProfile, Category, Expense
 from app.schemas.ai import AIChatRequest, AIChatResponse, RetrievalSource
 from app.services.advisor_retrieval import AdvisorRetrieval, normalize_citations, requested_period
+from app.services.ai.base import AIProviderHTTPError
 from app.services.ai_service import AIService
 
 
@@ -124,6 +125,12 @@ async def test_chat_uses_retrieved_context_and_bounded_timeout(test_user):
                 response = await AIService.chat_with_advisor(session, test_user.id, "What is my savings goal?")
                 assert response.generation_mode == "fallback"
                 assert "unavailable" in response.reply
+                provider.generate_text.assert_not_awaited()
+                provider.generate_structured.side_effect = AIProviderHTTPError("Gemini", 429)
+                response = await AIService.chat_with_advisor(session, test_user.id, "What is my savings goal?")
+                assert response.generation_mode == "fallback"
+                assert "rate-limited" in response.reply
+                assert response.sources
                 provider.generate_text.assert_not_awaited()
     finally:
         await engine.dispose()

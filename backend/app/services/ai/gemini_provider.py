@@ -5,7 +5,7 @@ from typing import Any, Dict, Optional, Type, TypeVar
 import httpx
 from pydantic import BaseModel, ValidationError
 
-from app.services.ai.base import AIProviderError, BaseLLMProvider
+from app.services.ai.base import AIProviderError, AIProviderHTTPError, BaseLLMProvider
 
 logger = logging.getLogger(__name__)
 
@@ -25,7 +25,7 @@ class GeminiProvider(BaseLLMProvider):
         system_prompt: Optional[str] = None,
         temperature: float = 0.2,
     ) -> str:
-        url = f"{self.BASE_URL}/{self.model_name}:generateContent?key={self.api_key}"
+        url = f"{self.BASE_URL}/{self.model_name}:generateContent"
         
         contents = [{"role": "user", "parts": [{"text": prompt}]}]
         body: Dict[str, Any] = {
@@ -41,10 +41,10 @@ class GeminiProvider(BaseLLMProvider):
             }
 
         async with httpx.AsyncClient(timeout=30.0) as client:
-            resp = await client.post(url, json=body)
+            resp = await client.post(url, json=body, headers={"x-goog-api-key": self.api_key})
             if resp.status_code != 200:
                 logger.error("[Gemini Error] HTTP %s", resp.status_code)
-                raise AIProviderError(f"Gemini API returned status {resp.status_code}.")
+                raise AIProviderHTTPError("Gemini", resp.status_code)
 
             data = resp.json()
             try:
@@ -89,7 +89,7 @@ class GeminiProvider(BaseLLMProvider):
         system_prompt: Optional[str] = None,
         temperature: float = 0.1,
     ) -> T:
-        url = f"{self.BASE_URL}/{self.model_name}:generateContent?key={self.api_key}"
+        url = f"{self.BASE_URL}/{self.model_name}:generateContent"
         base64_img = base64.b64encode(image_bytes).decode("utf-8")
 
         schema_json = json.dumps(response_schema.model_json_schema())
@@ -124,10 +124,10 @@ class GeminiProvider(BaseLLMProvider):
         }
 
         async with httpx.AsyncClient(timeout=45.0) as client:
-            resp = await client.post(url, json=body)
+            resp = await client.post(url, json=body, headers={"x-goog-api-key": self.api_key})
             if resp.status_code != 200:
-                logger.error(f"[Gemini Vision Error] HTTP {resp.status_code}: {resp.text}")
-                raise AIProviderError(f"Gemini Vision API returned status {resp.status_code}: {resp.text}")
+                logger.error("[Gemini Vision Error] HTTP %s", resp.status_code)
+                raise AIProviderHTTPError("Gemini Vision", resp.status_code)
 
             data = resp.json()
             try:
@@ -138,5 +138,5 @@ class GeminiProvider(BaseLLMProvider):
                 json_str = self.extract_json_block(raw_text)
                 return response_schema.model_validate_json(json_str)
             except (KeyError, IndexError, ValidationError) as exc:
-                logger.error(f"[Gemini Vision Parse Error] {data} | Error: {exc}")
-                raise AIProviderError(f"Failed to parse Gemini Vision response: {exc}")
+                logger.error("[Gemini Vision Parse Error] %s", type(exc).__name__)
+                raise AIProviderError("Failed to parse Gemini Vision response.") from None

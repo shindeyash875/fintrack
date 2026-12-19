@@ -5,7 +5,7 @@ from typing import Any, Dict, List, Optional, Type, TypeVar
 import httpx
 from pydantic import BaseModel, ValidationError
 
-from app.services.ai.base import AIProviderError, BaseLLMProvider
+from app.services.ai.base import AIProviderError, AIProviderHTTPError, BaseLLMProvider
 
 logger = logging.getLogger(__name__)
 
@@ -44,7 +44,7 @@ class ClaudeProvider(BaseLLMProvider):
             resp = await client.post(self.BASE_URL, headers=headers, json=body)
             if resp.status_code != 200:
                 logger.error("[Claude Error] HTTP %s", resp.status_code)
-                raise AIProviderError(f"Claude API returned status {resp.status_code}.")
+                raise AIProviderHTTPError("Claude", resp.status_code)
 
             data = resp.json()
             try:

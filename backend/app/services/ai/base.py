@@ -20,6 +20,14 @@ class AIConfigurationError(AIProviderError):
     pass
 
 
+class AIProviderHTTPError(AIProviderError):
+    """Upstream HTTP failure, without sensitive request or response contents."""
+
+    def __init__(self, provider: str, status_code: int):
+        self.status_code = status_code
+        super().__init__(f"{provider} API returned status {status_code}.")
+
+
 class BaseLLMProvider(abc.ABC):
     """
     Abstract Base Class defining the universal interface for all AI model providers

@@ -26,7 +26,7 @@ from app.schemas.ai import (
     SmartBudgetPlanResponse,
     SpendingForecastResponse,
 )
-from app.services.ai.base import AIConfigurationError, AIProviderError
+from app.services.ai.base import AIConfigurationError, AIProviderError, AIProviderHTTPError
 from app.services.ai.claude_provider import ClaudeProvider
 from app.services.ai.factory import AIFactory
 from app.services.ai.gemini_provider import GeminiProvider
@@ -49,6 +49,24 @@ async def test_chat_provider_errors_do_not_expose_private_data(provider_class, c
             await provider.generate_structured("test prompt", SampleSchema)
     assert private_text not in str(error.value)
     assert private_text not in caplog.text
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("vision", [False, True])
+async def test_gemini_throttling_keeps_credentials_out_of_url(vision, caplog):
+    provider = GeminiProvider(api_key="test-secret-key", model_name="test-model")
+    with patch("httpx.AsyncClient.post", new_callable=AsyncMock, return_value=Response(429, text="private-response")) as post:
+        with pytest.raises(AIProviderHTTPError) as error:
+            if vision:
+                await provider.analyze_image_structured(b"image", "image/jpeg", "test", SampleSchema)
+            else:
+                await provider.generate_structured("test", SampleSchema)
+    assert error.value.status_code == 429
+    assert "?" not in post.call_args.args[0]
+    assert post.call_args.kwargs["headers"]["x-goog-api-key"] == "test-secret-key"
+    assert "private-response" not in str(error.value)
+    assert "private-response" not in caplog.text
+    assert "test-secret-key" not in caplog.text
 
 
 # =========================================================================
